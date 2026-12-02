@@ -5,6 +5,9 @@
         </encoder>
     </appender>
 
+    <!-- cadastro registra uma linha por candidato; no painel a carga inicial tem milhares -->
+    <logger name="com.acme.voting.domain.service.VotingService" level="warn" />
+
     <root level="info">
         <appender-ref ref="STDOUT" />
     </root>

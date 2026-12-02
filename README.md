@@ -19,11 +19,13 @@ O sistema foi estruturado seguindo camadas bem definidas para garantir baixo aco
 graph TD
     subgraph "Camada de Aplicação"
         CLI[VotingConsoleApp] --> Processors[File Processors]
+        Web[WebServer · painel] --> Json[JSON da API]
     end
 
     subgraph "Camada de Domínio (Core)"
         Service[VotingService] --> Model[Domain Entities]
         Service --> Exceptions[Custom Exceptions]
+        Results[ResultsService] --> Seats[SeatAllocator]
     end
 
     subgraph "Camada de Infraestrutura"
@@ -32,7 +34,10 @@ graph TD
     end
 
     CLI --> Service
+    Web --> Service
+    Web --> Results
     Service --> Repo
+    Results --> Repo
 ```
 
 ---
@@ -71,6 +76,38 @@ sequenceDiagram
 
 ---
 
+## 🗺️ Painel de apuração
+
+![Painel de apuração com placar de prefeito, Câmara e mapa do RS](docs/painel.png)
+
+Painel web para acompanhar o resultado município a município, no estilo dos
+apuradores de 2026: placar de prefeito, divisão das cadeiras da Câmara e mapa
+do Rio Grande do Sul pintado pelo partido que lidera em cada município.
+
+```bash
+mvn -q compile exec:java -Dexec.args="--web"   # http://localhost:8080
+```
+
+- **Dados de exemplo**: votos fictícios para os 496 municípios da malha do IBGE
+  (`src/main/resources/demo/apuracao-exemplo.csv`). Para regerar, rode
+  `python3 scripts/gerar_dados_exemplo.py geojs-43-mun.json` com o GeoJSON do
+  [geodata-br](https://github.com/tbrugz/geodata-br).
+- **Lançar votos** grava na memória pelo `VotingService`; o mapa e o placar se
+  atualizam na hora.
+- **Câmara**: quociente eleitoral + sobras por maiores médias (`SeatAllocator`),
+  sem a cláusula de 80%/20% da lei atual. O painel usa 9 cadeiras para todos os
+  municípios (o parâmetro `cadeiras` da API aceita de 1 a 55).
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/municipios?cadeiras=9` | Resumo de todos os municípios (líder, vantagem, maior bancada) |
+| GET | `/api/municipios/{nome}?cadeiras=9` | Resultado completo de um município |
+| POST | `/api/votos` | `{"numero": 10001, "municipio": "Gramado", "votos": 120}` |
+
+<img src="docs/painel-celular.png" alt="Painel no celular" width="260">
+
+---
+
 ## 📋 Especificações Técnicas e Decisões (ADRs)
 
 ### ADR-001: Separação de Prefeitos e Vereadores
@@ -78,6 +115,9 @@ A lógica de identificação foi encapsulada no modelo de domínio (`isMayor()`,
 
 ### ADR-002: Desacoplamento de I/O
 O `VotingConsoleApp` atua como um adaptador CLI puro, garantindo que o `VotingService` não saiba nada sobre arquivos `.txt` ou `Scanner`, facilitando a migração para uma API REST no futuro.
+
+### ADR-003: Painel web sem framework
+O painel usa o `HttpServer` embutido no JDK e um front em HTML/CSS/JS puro servido do classpath, sem novas dependências no `pom.xml`. As requisições são atendidas uma por vez, o que dispensa sincronização nos repositórios em memória. Se o projeto ganhar persistência ou concorrência real, o próximo passo natural é Spring Boot.
 
 ---
 
@@ -107,8 +147,8 @@ Para rodar o sistema de forma isolada e sem dependências locais:
 # Construir a imagem
 docker build -t acme-voting .
 
-# Executar o container
-docker run --name acme-app acme-voting
+# Subir o painel em http://localhost:8080
+docker run --rm -p 8080:8080 acme-voting
 ```
 
 ---
